@@ -13,6 +13,7 @@
       <div class="workspace-label">WORKSPACE</div>
       <button id="nav-leads" class="nav active" type="button"><span class="nav-icon">▦</span> Leads <span id="side-count" class="nav-count">0</span></button>
       <button id="nav-telecallers" class="nav" type="button"><span class="nav-icon">☎</span> Telecallers <span id="side-tc-count" class="nav-count">0</span></button>
+      <button id="nav-settings" class="nav" type="button"><span class="nav-icon">⚙</span> Settings</button>
       <div class="sidebar-foot"><span class="status-dot"></span> Call agent online</div>
     </aside>
     <main class="main">
@@ -56,9 +57,42 @@
           <div class="table-wrap"><table><thead><tr><th>NAME</th><th>PHONE</th><th>LANGUAGES</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody id="tc-rows"><tr><td colspan="5" class="empty">No telecallers added yet.</td></tr></tbody></table></div>
         </section>
       </section>
+      <section id="view-settings" class="content" hidden>
+        <div class="page-heading"><div><div class="eyebrow">CALLDESK CONFIGURATION</div><h1>Settings</h1><p>Manage business greeting, office hours, and Exotel callback settings from here.</p></div><span id="exotel-badge" class="status status-closed">Exotel API not configured</span></div>
+        <section class="panel tc-form-panel">
+          <div class="panel-head"><div><h2>Business &amp; greeting</h2><p>Used by CallDesk and available dynamically at <code>/exotel/greeting</code>.</p></div></div>
+          <form id="settings-form" class="tc-form">
+            <div class="tc-grid">
+              <label class="field-group"><span class="field-label">Business name</span><input id="set-business" type="text" placeholder="SLRJ Digital"></label>
+              <label class="field-group"><span class="field-label">Exotel ExoPhone (Caller ID)</span><input id="set-caller-id" type="text" placeholder="e.g. 08040270340"></label>
+            </div>
+            <div class="tc-grid" style="margin-top:12px">
+              <label class="field-group"><span class="field-label">Office hours start (IST)</span><input id="set-hours-start" type="time"></label>
+              <label class="field-group"><span class="field-label">Office hours end (IST)</span><input id="set-hours-end" type="time"></label>
+            </div>
+            <label class="field-label" for="set-greeting">Greeting message (during office hours)</label>
+            <textarea id="set-greeting" rows="2" placeholder="Thanks for calling SLRJ Digital…"></textarea>
+            <label class="field-label" for="set-closed">Closed / after-hours message</label>
+            <textarea id="set-closed" rows="2" placeholder="We are currently closed…"></textarea>
+            <label class="field-label" for="set-callback">Callback confirmation message</label>
+            <textarea id="set-callback" rows="2" placeholder="Thank you. Someone will follow up soon."></textarea>
+            <div class="tc-actions">
+              <button type="submit" class="primary-button tc-submit">Save settings</button>
+              <span id="settings-message" class="save-message" aria-live="polite"></span>
+            </div>
+          </form>
+        </section>
+        <section class="panel route-hint-panel">
+          <div class="panel-head"><div><h2>Exotel integration status</h2><p>To enable one-click <strong>Call Back</strong> and protected recording playback, add these keys in Render → <strong>Environment</strong>:</p></div></div>
+          <div class="route-box">
+            <code>EXOTEL_SID=slrjdigital1 · EXOTEL_SUBDOMAIN=api.exotel.com · EXOTEL_API_KEY=... · EXOTEL_API_TOKEN=...</code>
+            <div class="route-note">Dynamic greeting URL: <code id="greeting-url"></code> · Status right now: <strong id="open-status">—</strong></div>
+          </div>
+        </section>
+      </section>
     </main>
   </div>
-  <div id="detail-backdrop" class="backdrop" hidden><section class="detail" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button id="close-detail" class="close" aria-label="Close">×</button><div class="eyebrow">LEAD DETAILS</div><h2 id="detail-title">Lead</h2><p id="detail-subtitle" class="detail-subtitle"></p><div id="detail-fields" class="detail-fields"></div><label class="field-label" for="detail-status">Follow-up status</label><select id="detail-status"><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="closed">Closed</option></select><label class="field-label" for="detail-assigned">Assigned telecaller</label><select id="detail-assigned"><option value="">Unassigned</option></select><label class="field-label" for="detail-notes">Internal notes</label><textarea id="detail-notes" rows="4" placeholder="Add a follow-up note…"></textarea><button id="save-detail" class="primary-button">Save changes</button><div id="save-message" class="save-message" aria-live="polite"></div></section></div>
+  <div id="detail-backdrop" class="backdrop" hidden><section class="detail" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button id="close-detail" class="close" aria-label="Close">×</button><div class="eyebrow">LEAD DETAILS</div><h2 id="detail-title">Lead</h2><p id="detail-subtitle" class="detail-subtitle"></p><div id="detail-fields" class="detail-fields"></div><button id="callback-btn" class="callback-button" type="button">☎ Call back now via Exotel</button><div id="callback-message" class="save-message" aria-live="polite"></div><label class="field-label" for="detail-status">Follow-up status</label><select id="detail-status"><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="closed">Closed</option></select><label class="field-label" for="detail-assigned">Assigned telecaller</label><select id="detail-assigned"><option value="">Unassigned</option></select><label class="field-label" for="detail-notes">Internal notes</label><textarea id="detail-notes" rows="4" placeholder="Add a follow-up note…"></textarea><button id="save-detail" class="primary-button">Save changes</button><div id="save-message" class="save-message" aria-live="polite"></div></section></div>
   <script src="/crm.js"></script>
 </body>
 </html>

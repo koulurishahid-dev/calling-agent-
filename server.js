@@ -18,9 +18,51 @@ const labels = { name: 'your name', request: 'what you need help with', callback
 const dataDir = path.join(__dirname, 'data');
 const store = path.join(dataDir, 'leads.jsonl');
 const telecallersStore = path.join(dataDir, 'telecallers.json');
+const settingsStore = path.join(dataDir, 'settings.json');
 fs.mkdirSync(dataDir, { recursive: true });
 
 let routingIndex = 0;
+
+function readSettings() {
+  const defaults = {
+    businessName: business,
+    greeting: process.env.GREETING || `Thanks for calling ${business}. I can help with your request and have someone follow up.`,
+    callbackMessage: process.env.CALLBACK_MESSAGE || 'Thank you. We have your details and someone will follow up soon. Goodbye.',
+    exotelCallerId: process.env.EXOTEL_CALLER_ID || '',
+    officeHoursStart: '09:30',
+    officeHoursEnd: '19:00',
+    closedMessage: `Thanks for calling ${business}. We are currently closed. Please leave a message and we will call you back.`
+  };
+  if (!fs.existsSync(settingsStore)) return defaults;
+  try {
+    return { ...defaults, ...JSON.parse(fs.readFileSync(settingsStore, 'utf8')) };
+  } catch {
+    return defaults;
+  }
+}
+
+function writeSettings(settings) {
+  fs.writeFileSync(settingsStore, JSON.stringify(settings, null, 2) + '\n', 'utf8');
+}
+
+function isExotelConfigured() {
+  return Boolean(process.env.EXOTEL_SID && process.env.EXOTEL_API_KEY && process.env.EXOTEL_API_TOKEN);
+}
+
+function isWithinOfficeHours(settings) {
+  const now = new Date();
+  // Convert to IST (UTC+5:30)
+  const istMinutes = ((now.getUTCHours() * 60 + now.getUTCMinutes()) + 330) % 1440;
+  const parse = (hhmm, fallback) => {
+    const m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ''));
+    if (!m) return fallback;
+    return Number(m[1]) * 60 + Number(m[2]);
+  };
+  const start = parse(settings.officeHoursStart, 9 * 60 + 30);
+  const end = parse(settings.officeHoursEnd, 19 * 60);
+  if (start <= end) return istMinutes >= start && istMinutes <= end;
+  return istMinutes >= start || istMinutes <= end;
+}
 
 function safeEqual(a, b) {
   const bufA = Buffer.from(String(a));
@@ -51,7 +93,7 @@ function verifyCrmAuth(req, res, next) {
 }
 
 function isPublicWebhookOrHealth(req) {
-  return ['/api/status', '/voice', '/step', '/fallback', '/voicemail', '/exotel/call', '/exotel/route'].includes(req.path);
+  return ['/api/status', '/voice', '/step', '/fallback', '/voicemail', '/exotel/call', '/exotel/route', '/exotel/greeting'].includes(req.path);
 }
 
 app.use((req, res, next) => {
@@ -197,11 +239,148 @@ app.delete('/api/telecallers/:id', (req, res) => {
   writeTelecallers(next);
   res.json({ deleted: true, id: req.params.id });
 });
+
+app.get('/api/settings', (_req, res) => {
+  const settings = readSettings();
+  res.json({
+    ...settings,
+    exotelConfigured: isExotelConfigured(),
+    currentlyOpen: isWithinOfficeHours(settings)
+  });
+});
+
+app.patch('/api/settings', (req, res) => {
+  const current = readSettings();
+  const next = { ...current };
+  const textFields = ['businessName', 'greeting', 'callbackMessage', 'closedMessage', 'exotelCallerId'];
+  for (const key of textFields) {
+    if (typeof req.body[key] === 'string') next[key] = req.body[key].trim().slice(0, 1000);
+  }
+  for (const key of ['officeHoursStart', 'officeHoursEnd']) {
+    if (typeof req.body[key] === 'string' && /^\d{1,2}:\d{2}$/.test(req.body[key].trim())) {
+      next[key] = req.body[key].trim();
+    }
+  }
+  next.updatedAt = new Date().toISOString();
+  writeSettings(next);
+  res.json({
+    ...next,
+    exotelConfigured: isExotelConfigured(),
+    currentlyOpen: isWithinOfficeHours(next)
+  });
+});
+
+// One-click callback via Exotel Connect Two Numbers API
+app.post('/api/leads/:id/callback', async (req, res) => {
+  if (!isExotelConfigured()) {
+    return res.status(400).json({
+      error: 'Exotel API keys not configured. Set EXOTEL_SID, EXOTEL_API_KEY, and EXOTEL_API_TOKEN in Environment Variables.'
+    });
+  }
+  const leads = readLeads();
+  const lead = leads.find(item => item.id === req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  const customerPhone = normalizePhone(lead.caller || lead.answers?.phone || '');
+  if (!customerPhone) return res.status(400).json({ error: 'Lead has no valid caller phone number.' });
+
+  const telecallers = readTelecallers();
+  const requestedAgent = req.body.agentName
+    ? telecallers.find(t => t.name === req.body.agentName)
+    : null;
+  const assignedAgent = !requestedAgent && lead.assignedTo
+    ? telecallers.find(t => t.name === lead.assignedTo)
+    : null;
+  const fallbackAgent = telecallers.find(t => t.active !== false && t.phone);
+  const agent = requestedAgent || assignedAgent || fallbackAgent;
+  const agentPhone = normalizePhone(req.body.agentPhone || (agent ? agent.phone : ''));
+  if (!agentPhone) {
+    return res.status(400).json({ error: 'Add an active telecaller first so Exotel knows which phone to ring.' });
+  }
+
+  const settings = readSettings();
+  const callerId = settings.exotelCallerId || process.env.EXOTEL_CALLER_ID || lead.to || '';
+  if (!callerId) {
+    return res.status(400).json({ error: 'Set your Exotel ExoPhone (Caller ID) in the Settings tab first.' });
+  }
+
+  const sid = process.env.EXOTEL_SID;
+  const apiKey = process.env.EXOTEL_API_KEY;
+  const apiToken = process.env.EXOTEL_API_TOKEN;
+  const subdomain = (process.env.EXOTEL_SUBDOMAIN || 'api.exotel.com').replace(/^https?:\/\//, '');
+  const endpoint = `https://${subdomain}/v1/Accounts/${encodeURIComponent(sid)}/Calls/connect.json`;
+  const auth = Buffer.from(`${apiKey}:${apiToken}`).toString('base64');
+  const body = new URLSearchParams({
+    From: agentPhone,
+    To: customerPhone,
+    CallerId: callerId,
+    Record: 'true'
+  });
+
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${auth}`,
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: body.toString()
+    });
+    const text = await response.text();
+    if (!response.ok) {
+      return res.status(502).json({ error: `Exotel error (${response.status}): ${text.slice(0, 200)}` });
+    }
+    let parsed = {};
+    try { parsed = JSON.parse(text); } catch { /* ignore */ }
+    if (lead.status === 'new' || !lead.status) lead.status = 'contacted';
+    if (agent) lead.assignedTo = agent.name;
+    lead.lastCallbackAt = new Date().toISOString();
+    lead.updatedAt = new Date().toISOString();
+    writeLeads(leads);
+    res.json({ ok: true, exotelCallSid: parsed.Call?.Sid || '', lead });
+  } catch (err) {
+    res.status(502).json({ error: `Could not reach Exotel: ${err.message}` });
+  }
+});
+
+// Secure recording proxy (adds Exotel Basic Auth when needed)
+app.get('/api/leads/:id/recording', async (req, res) => {
+  const lead = readLeads().find(item => item.id === req.params.id);
+  if (!lead) return res.status(404).json({ error: 'Lead not found' });
+  const recordingUrl = cleanRecordingUrl(lead.recordingUrl);
+  if (!recordingUrl || !/^https?:\/\//i.test(recordingUrl)) {
+    return res.status(404).json({ error: 'No recording available' });
+  }
+  try {
+    const parsedUrl = new URL(recordingUrl);
+    const headers = {};
+    if (parsedUrl.hostname.endsWith('exotel.com') && isExotelConfigured()) {
+      const auth = Buffer.from(`${process.env.EXOTEL_API_KEY}:${process.env.EXOTEL_API_TOKEN}`).toString('base64');
+      headers.Authorization = `Basic ${auth}`;
+    }
+    const upstream = await fetch(recordingUrl, { headers });
+    if (!upstream.ok) return res.status(upstream.status).send('Could not fetch recording');
+    res.set('Content-Type', upstream.headers.get('content-type') || 'audio/mpeg');
+    const buf = Buffer.from(await upstream.arrayBuffer());
+    res.send(buf);
+  } catch {
+    res.status(502).send('Could not load recording');
+  }
+});
+
+// Dynamic greeting endpoint for Exotel (reflects live Settings + IST office hours)
+app.all('/exotel/greeting', (_req, res) => {
+  const settings = readSettings();
+  const open = isWithinOfficeHours(settings);
+  const text = open ? settings.greeting : settings.closedMessage;
+  res.status(200).type('text/plain').send(text);
+});
+
 app.post('/voice', (req, res) => {
+  const settings = readSettings();
   const vr = new twilio.twiml.VoiceResponse();
   const caller = req.body.From || '';
   const first = fieldNames[0];
-  gatherPrompt(vr, `${process.env.GREETING || `Thanks for calling ${business}.`} ${question(first)}`, `/step?i=0&from=${encodeURIComponent(caller)}`);
+  gatherPrompt(vr, `${settings.greeting || `Thanks for calling ${settings.businessName}.`} ${question(first)}`, `/step?i=0&from=${encodeURIComponent(caller)}`);
   res.type('text/xml').send(vr.toString());
 });
 app.post('/step', (req, res) => {

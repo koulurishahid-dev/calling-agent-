@@ -1,6 +1,7 @@
 const statusNames = { new: 'New', contacted: 'Contacted', qualified: 'Qualified', converted: 'Converted', closed: 'Closed' };
 let leads = [];
 let telecallers = [];
+let settings = {};
 let activeLead = null;
 const escapeHtml = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const cleanUrl = value => {
@@ -96,35 +97,61 @@ function renderTelecallers() {
   }));
 }
 
+async function loadSettings() {
+  const response = await fetch('/api/settings');
+  if (!response.ok) throw new Error('Could not load settings');
+  settings = await response.json();
+  document.querySelector('#set-business').value = settings.businessName || '';
+  document.querySelector('#set-caller-id').value = settings.exotelCallerId || '';
+  document.querySelector('#set-hours-start').value = settings.officeHoursStart || '09:30';
+  document.querySelector('#set-hours-end').value = settings.officeHoursEnd || '19:00';
+  document.querySelector('#set-greeting').value = settings.greeting || '';
+  document.querySelector('#set-closed').value = settings.closedMessage || '';
+  document.querySelector('#set-callback').value = settings.callbackMessage || '';
+  const badge = document.querySelector('#exotel-badge');
+  badge.textContent = settings.exotelConfigured ? 'Exotel API connected' : 'Exotel API not configured';
+  badge.className = `status ${settings.exotelConfigured ? 'status-qualified' : 'status-closed'}`;
+  document.querySelector('#open-status').textContent = settings.currentlyOpen ? 'Open (office hours)' : 'Closed (after hours)';
+  if (settings.businessName) {
+    const profileName = document.querySelector('.profile span:last-child');
+    if (profileName) profileName.textContent = settings.businessName;
+  }
+}
+
 function switchView(view) {
-  const isLeads = view === 'leads';
-  document.querySelector('#view-leads').hidden = !isLeads;
-  document.querySelector('#view-telecallers').hidden = isLeads;
-  document.querySelector('#nav-leads').classList.toggle('active', isLeads);
-  document.querySelector('#nav-telecallers').classList.toggle('active', !isLeads);
-  document.querySelector('#crumb-page').textContent = isLeads ? 'Leads' : 'Telecallers';
+  const views = { leads: 'Leads', telecallers: 'Telecallers', settings: 'Settings' };
+  Object.keys(views).forEach(key => {
+    document.querySelector(`#view-${key}`).hidden = key !== view;
+    document.querySelector(`#nav-${key}`).classList.toggle('active', key === view);
+  });
+  document.querySelector('#crumb-page').textContent = views[view] || 'Leads';
 }
 
 function openDetail(id) {
   activeLead = leads.find(lead => lead.id === id);
   if (!activeLead) return;
   const recordingUrl = cleanUrl(activeLead.recordingUrl);
+  const proxyRecordingUrl = recordingUrl ? `/api/leads/${encodeURIComponent(activeLead.id)}/recording` : '';
   document.querySelector('#detail-title').textContent = activeLead.answers?.name || 'Caller lead';
   document.querySelector('#detail-subtitle').textContent = `Received ${displayDate(activeLead.createdAt)}${activeLead.updatedAt ? ` · Updated ${displayDate(activeLead.updatedAt)}` : ''}`;
   document.querySelector('#detail-fields').innerHTML =
     Object.entries(activeLead.answers || {}).map(([key, value]) => `<div class="detail-item"><div class="detail-key">${escapeHtml(key.replaceAll('_', ' '))}</div><div class="detail-value">${escapeHtml(value)}</div></div>`).join('') +
     (activeLead.caller ? `<div class="detail-item"><div class="detail-key">Caller number</div><div class="detail-value">${escapeHtml(activeLead.caller)}</div></div>` : '') +
     (activeLead.source ? `<div class="detail-item"><div class="detail-key">Source</div><div class="detail-value">${escapeHtml(activeLead.source)}</div></div>` : '') +
-    (recordingUrl ? `<div class="detail-item"><div class="detail-key">Recording</div><div class="detail-value"><audio controls preload="none" src="${escapeHtml(recordingUrl)}" style="width:100%;margin-top:4px"></audio><div style="margin-top:4px"><a href="${escapeHtml(recordingUrl)}" target="_blank" rel="noopener noreferrer">Open recording link</a></div></div></div>` : '');
+    (activeLead.lastCallbackAt ? `<div class="detail-item"><div class="detail-key">Last callback</div><div class="detail-value">${escapeHtml(displayDate(activeLead.lastCallbackAt))}</div></div>` : '') +
+    (proxyRecordingUrl ? `<div class="detail-item"><div class="detail-key">Recording</div><div class="detail-value"><audio controls preload="none" src="${escapeHtml(proxyRecordingUrl)}" style="width:100%;margin-top:4px"></audio><div style="margin-top:4px"><a href="${escapeHtml(proxyRecordingUrl)}" target="_blank" rel="noopener noreferrer">Open recording</a></div></div></div>` : '');
   document.querySelector('#detail-status').value = activeLead.status || 'new';
   syncAssignedOptions(activeLead.assignedTo || '');
   document.querySelector('#detail-notes').value = activeLead.notes || '';
   document.querySelector('#save-message').textContent = '';
+  document.querySelector('#callback-message').textContent = '';
+  document.querySelector('#callback-btn').disabled = !activeLead.caller;
   document.querySelector('#detail-backdrop').hidden = false;
 }
 
 document.querySelector('#nav-leads').addEventListener('click', () => switchView('leads'));
 document.querySelector('#nav-telecallers').addEventListener('click', () => switchView('telecallers'));
+document.querySelector('#nav-settings').addEventListener('click', () => switchView('settings'));
 document.querySelector('#search').addEventListener('input', renderLeads);
 document.querySelector('#status-filter').addEventListener('change', renderLeads);
 document.querySelector('#refresh').addEventListener('click', () => loadLeads().catch(() => alert('Could not refresh leads. Check that the call agent is running.')));
@@ -180,11 +207,71 @@ document.querySelector('#tc-form').addEventListener('submit', async event => {
   }
 });
 
+document.querySelector('#callback-btn').addEventListener('click', async () => {
+  if (!activeLead) return;
+  const btn = document.querySelector('#callback-btn');
+  const msg = document.querySelector('#callback-message');
+  btn.disabled = true;
+  msg.textContent = 'Connecting call via Exotel…';
+  try {
+    const res = await fetch(`/api/leads/${encodeURIComponent(activeLead.id)}/callback`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ agentName: document.querySelector('#detail-assigned').value })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      msg.textContent = data.error || 'Could not start callback.';
+      btn.disabled = false;
+      return;
+    }
+    if (data.lead) {
+      activeLead = data.lead;
+      leads = leads.map(item => item.id === data.lead.id ? data.lead : item);
+      document.querySelector('#detail-status').value = data.lead.status || 'contacted';
+      syncAssignedOptions(data.lead.assignedTo || '');
+      renderLeads();
+    }
+    msg.textContent = 'Calling your telecaller now — they will be connected to the customer.';
+  } catch {
+    msg.textContent = 'Network error — could not reach server.';
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+document.querySelector('#settings-form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const msg = document.querySelector('#settings-message');
+  try {
+    const res = await fetch('/api/settings', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        businessName: document.querySelector('#set-business').value,
+        exotelCallerId: document.querySelector('#set-caller-id').value,
+        officeHoursStart: document.querySelector('#set-hours-start').value,
+        officeHoursEnd: document.querySelector('#set-hours-end').value,
+        greeting: document.querySelector('#set-greeting').value,
+        closedMessage: document.querySelector('#set-closed').value,
+        callbackMessage: document.querySelector('#set-callback').value
+      })
+    });
+    if (!res.ok) { msg.textContent = 'Could not save settings.'; return; }
+    msg.textContent = 'Settings saved.';
+    await loadSettings();
+  } catch {
+    msg.textContent = 'Network error — could not save settings.';
+  }
+});
+
 document.querySelector('#route-url').textContent = `${window.location.origin}/exotel/route`;
+document.querySelector('#greeting-url').textContent = `${window.location.origin}/exotel/greeting`;
 
 Promise.all([
   loadLeads().catch(() => { document.querySelector('#lead-rows').innerHTML = '<tr><td colspan="7" class="empty">Could not connect to the lead service.</td></tr>'; }),
-  loadTelecallers().catch(() => {})
+  loadTelecallers().catch(() => {}),
+  loadSettings().catch(() => {})
 ]);
 
 // Auto-refresh leads every 15 seconds while tab is visible and modal is closed
