@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CallDesk CRM</title>
+  <link rel="stylesheet" href="/crm.css">
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar">
+      <div class="brand"><span class="brand-mark">C</span><span>CallDesk</span></div>
+      <div class="workspace-label">WORKSPACE</div>
+      <button id="nav-leads" class="nav active" type="button"><span class="nav-icon">▦</span> Leads <span id="side-count" class="nav-count">0</span></button>
+      <button id="nav-telecallers" class="nav" type="button"><span class="nav-icon">☎</span> Telecallers <span id="side-tc-count" class="nav-count">0</span></button>
+      <div class="sidebar-foot"><span class="status-dot"></span> Call agent online</div>
+    </aside>
+    <main class="main">
+      <header class="topbar"><div class="crumb">Workspace <span>/</span> <span id="crumb-page">Leads</span></div><div class="profile"><span class="avatar">S</span><span>SLRJ Digital</span></div></header>
+      <section id="view-leads" class="content">
+        <div class="page-heading"><div><div class="eyebrow">CUSTOMER RELATIONSHIP MANAGEMENT</div><h1>Leads</h1><p>Review callers and keep follow-up moving. Auto-refreshes every 15 seconds.</p></div><button id="refresh" class="secondary-button"><span>↻</span> Refresh</button></div>
+        <div class="stats"><article class="stat-card"><div class="stat-label">All leads</div><div id="all-count" class="stat-value">0</div><div class="stat-foot">Captured by your call agent</div></article><article class="stat-card"><div class="stat-label">Needs follow-up</div><div id="new-count" class="stat-value">0</div><div class="stat-foot">New or contacted</div></article><article class="stat-card"><div class="stat-label">Converted</div><div id="converted-count" class="stat-value">0</div><div class="stat-foot">Marked as converted</div></article></div>
+        <section class="panel"><div class="panel-head"><div><h2>Lead inbox</h2><p>New calls appear here automatically.</p></div><div class="filters"><label class="search"><span>⌕</span><input id="search" type="search" placeholder="Search leads"></label><select id="status-filter" aria-label="Filter by status"><option value="all">All statuses</option><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="closed">Closed</option></select></div></div><div class="table-wrap"><table><thead><tr><th>LEAD</th><th>CALLER</th><th>REQUEST</th><th>ASSIGNED</th><th>RECEIVED</th><th>STATUS</th><th></th></tr></thead><tbody id="lead-rows"><tr><td colspan="7" class="empty">Loading leads…</td></tr></tbody></table></div><div id="empty" class="empty-state" hidden><div class="empty-icon">↗</div><h3>No leads yet</h3><p>When a customer completes a call, their details will show up here.</p></div></section>
+        <footer>CallDesk CRM <span>·</span> Lead data is stored on this computer</footer>
+      </section>
+      <section id="view-telecallers" class="content" hidden>
+        <div class="page-heading"><div><div class="eyebrow">UNLIMITED TEAM ROUTING</div><h1>Telecallers</h1><p>Add as many telecallers as you need — active numbers receive calls round-robin.</p></div></div>
+        <section class="panel tc-form-panel">
+          <div class="panel-head"><div><h2>Add telecaller</h2><p>10-digit Indian numbers are formatted to +91 automatically.</p></div></div>
+          <form id="tc-form" class="tc-form">
+            <div class="tc-grid">
+              <label class="field-group"><span class="field-label">Name</span><input id="tc-name" type="text" required placeholder="e.g. Ravi Kumar"></label>
+              <label class="field-group"><span class="field-label">Phone number</span><input id="tc-phone" type="tel" required placeholder="e.g. 9876543210"></label>
+            </div>
+            <div class="tc-langs">
+              <span class="field-label">Languages</span>
+              <label class="check-pill"><input type="checkbox" name="tc-lang" value="english" checked> English</label>
+              <label class="check-pill"><input type="checkbox" name="tc-lang" value="telugu" checked> Telugu</label>
+              <label class="check-pill"><input type="checkbox" name="tc-lang" value="hindi" checked> Hindi</label>
+            </div>
+            <div class="tc-actions">
+              <button type="submit" class="primary-button tc-submit">Add telecaller</button>
+              <span id="tc-message" class="save-message" aria-live="polite"></span>
+            </div>
+          </form>
+        </section>
+        <section class="panel route-hint-panel">
+          <div class="panel-head"><div><h2>Exotel Dynamic Connect URL</h2><p>Paste this into Exotel's <strong>Connect → Configure parameters dynamically by providing a URL</strong> to route calls across all active telecallers.</p></div></div>
+          <div class="route-box">
+            <code id="route-url"></code>
+            <div class="route-note">Optional language filter: append <code>?lang=english</code>, <code>?lang=telugu</code>, or <code>?lang=hindi</code>.</div>
+          </div>
+        </section>
+        <section class="panel">
+          <div class="panel-head"><div><h2>Team roster</h2><p id="tc-summary">0 active telecallers</p></div></div>
+          <div class="table-wrap"><table><thead><tr><th>NAME</th><th>PHONE</th><th>LANGUAGES</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody id="tc-rows"><tr><td colspan="5" class="empty">No telecallers added yet.</td></tr></tbody></table></div>
+        </section>
+      </section>
+    </main>
+  </div>
+  <div id="detail-backdrop" class="backdrop" hidden><section class="detail" role="dialog" aria-modal="true" aria-labelledby="detail-title"><button id="close-detail" class="close" aria-label="Close">×</button><div class="eyebrow">LEAD DETAILS</div><h2 id="detail-title">Lead</h2><p id="detail-subtitle" class="detail-subtitle"></p><div id="detail-fields" class="detail-fields"></div><label class="field-label" for="detail-status">Follow-up status</label><select id="detail-status"><option value="new">New</option><option value="contacted">Contacted</option><option value="qualified">Qualified</option><option value="converted">Converted</option><option value="closed">Closed</option></select><label class="field-label" for="detail-assigned">Assigned telecaller</label><select id="detail-assigned"><option value="">Unassigned</option></select><label class="field-label" for="detail-notes">Internal notes</label><textarea id="detail-notes" rows="4" placeholder="Add a follow-up note…"></textarea><button id="save-detail" class="primary-button">Save changes</button><div id="save-message" class="save-message" aria-live="polite"></div></section></div>
+  <script src="/crm.js"></script>
+</body>
+</html>

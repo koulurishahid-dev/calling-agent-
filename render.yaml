@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: calldesk-lead-agent
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/status
+    envVars:
+      - key: NODE_VERSION
+        value: 20
+      - key: BUSINESS_NAME
+        value: SLRJ Digital
+      - key: GREETING
+        value: Thanks for calling SLRJ Digital. I can help with your request and have someone follow up.
+      - key: LEAD_FIELDS
+        value: name,request,callback_time
+      - key: CALLBACK_MESSAGE
+        value: Thank you. We have your details and someone will follow up soon.
+      - key: CRM_USERNAME
+        value: admin
+      - key: CRM_PASSWORD
+        sync: false
+      - key: TWILIO_AUTH_TOKEN
+        sync: false
