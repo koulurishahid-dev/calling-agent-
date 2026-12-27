@@ -138,14 +138,11 @@ function openDetail(id) {
     Object.entries(activeLead.answers || {}).map(([key, value]) => `<div class="detail-item"><div class="detail-key">${escapeHtml(key.replaceAll('_', ' '))}</div><div class="detail-value">${escapeHtml(value)}</div></div>`).join('') +
     (activeLead.caller ? `<div class="detail-item"><div class="detail-key">Caller number</div><div class="detail-value">${escapeHtml(activeLead.caller)}</div></div>` : '') +
     (activeLead.source ? `<div class="detail-item"><div class="detail-key">Source</div><div class="detail-value">${escapeHtml(activeLead.source)}</div></div>` : '') +
-    (activeLead.lastCallbackAt ? `<div class="detail-item"><div class="detail-key">Last callback</div><div class="detail-value">${escapeHtml(displayDate(activeLead.lastCallbackAt))}</div></div>` : '') +
     (proxyRecordingUrl ? `<div class="detail-item"><div class="detail-key">Recording</div><div class="detail-value"><audio controls preload="none" src="${escapeHtml(proxyRecordingUrl)}" style="width:100%;margin-top:4px"></audio><div style="margin-top:4px"><a href="${escapeHtml(proxyRecordingUrl)}" target="_blank" rel="noopener noreferrer">Open recording</a></div></div></div>` : '');
   document.querySelector('#detail-status').value = activeLead.status || 'new';
   syncAssignedOptions(activeLead.assignedTo || '');
   document.querySelector('#detail-notes').value = activeLead.notes || '';
   document.querySelector('#save-message').textContent = '';
-  document.querySelector('#callback-message').textContent = '';
-  document.querySelector('#callback-btn').disabled = !activeLead.caller;
   document.querySelector('#detail-backdrop').hidden = false;
 }
 
@@ -204,39 +201,6 @@ document.querySelector('#tc-form').addEventListener('submit', async event => {
     await loadTelecallers();
   } catch {
     msg.textContent = 'Network error — could not add telecaller.';
-  }
-});
-
-document.querySelector('#callback-btn').addEventListener('click', async () => {
-  if (!activeLead) return;
-  const btn = document.querySelector('#callback-btn');
-  const msg = document.querySelector('#callback-message');
-  btn.disabled = true;
-  msg.textContent = 'Connecting call via Exotel…';
-  try {
-    const res = await fetch(`/api/leads/${encodeURIComponent(activeLead.id)}/callback`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ agentName: document.querySelector('#detail-assigned').value })
-    });
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok) {
-      msg.textContent = data.error || 'Could not start callback.';
-      btn.disabled = false;
-      return;
-    }
-    if (data.lead) {
-      activeLead = data.lead;
-      leads = leads.map(item => item.id === data.lead.id ? data.lead : item);
-      document.querySelector('#detail-status').value = data.lead.status || 'contacted';
-      syncAssignedOptions(data.lead.assignedTo || '');
-      renderLeads();
-    }
-    msg.textContent = 'Calling your telecaller now — they will be connected to the customer.';
-  } catch {
-    msg.textContent = 'Network error — could not reach server.';
-  } finally {
-    btn.disabled = false;
   }
 });
 
